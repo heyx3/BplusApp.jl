@@ -202,10 +202,14 @@ function View(owner::AbstractResource, owner_format::TexFormat, params::SimpleVi
     @bp_check(is_format_compatible_in_tex_simpleview(owner_format, apparent_format),
               "Simple View with format ", apparent_format, " is not legal ",
                 "with a texture of true format ", owner_format)
+    # Only textures with multiple layers are allowed to be viewed as "layered".
+    # Nvidia drivers don't enforce this, but others return a null handle.
+    is_layered = isnothing(params.layer) &&
+                 (owner.type in (TexTypes.threeD, TexTypes.cube_map))
     handle::gl_type(Ptr_View) = glGetImageHandleARB(
         get_ogl_handle(owner),
         params.mip_level - 1,
-        exists(params.layer) ? GL_FALSE : GL_TRUE,
+        is_layered ? GL_TRUE : GL_FALSE,
         isnothing(params.layer) ? 0 : params.layer-1,
         get_ogl_enum(apparent_format)
     )

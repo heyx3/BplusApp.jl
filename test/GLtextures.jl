@@ -114,16 +114,26 @@ bp_gl_context(v2i(800, 500), "Test: GLtextures") do context::Context
     # Pixel data converters that match the OpenGL standard:
     println("#TODO: Move these into B+ proper")
     ogl_pixel_convert(T::Type{<:AbstractFloat}, u::Unsigned) = convert(T, u / typemax(u))
+    # For signed integers the OpenGL spec changed in version 4.2, and drivers differ on which one they use.
+    # The newer conversion maps 0 to exactly 0, while the older one maps it to slightly above 0.
+    uses_new_signed_conversion::Bool = let tex = Texture(SimpleFormat(FormatTypes.float,
+                                                                      SimpleFormatComponents.R,
+                                                                      SimpleFormatBitDepths.B32),
+                                                         Int8[ 0 ]),
+                                           result = Float32[ NaN32 ]
+        get_tex_color(tex, result)
+        close(tex)
+        iszero(result[1])
+    end
     ogl_pixel_convert(T::Type{<:AbstractFloat}, i::Signed) =
-        #NOTE: The correct function according to the OpenGL spec should be this:
-        #        max(-one(T), convert(T, i / typemax(i)))
-        #      However, in practice that doesn't seem to work.
-        #      Is the driver violating spec here?
-        #      Or is the read back into float resulting in a different number than was passed in originally?
-        lerp(-one(T), one(T),
-             inv_lerp(convert(T, typemin(i)),
-                      convert(T, typemax(i)),
-                      i))
+        if uses_new_signed_conversion
+            max(-one(T), convert(T, i / typemax(i)))
+        else
+            lerp(-one(T), one(T),
+                 inv_lerp(convert(T, typemin(i)),
+                          convert(T, typemax(i)),
+                          i))
+        end
     ogl_pixel_convert(T::Type{<:Unsigned}, f::AbstractFloat) = round(T, saturate(f) * typemax(T))
     ogl_pixel_convert(T::Type{<:Signed}, f::AbstractFloat) = begin
         f = clamp(f, -one(typeof(f)), one(typeof(f)))
@@ -415,7 +425,7 @@ bp_gl_context(v2i(800, 500), "Test: GLtextures") do context::Context
             ogl_pixel_convert.(Ref(Float32), raws)
           )
         end...,
-        atol=0.0000001
+        atol=0.0000005 # A few times larger than Float32 rounding error
     )
     #  Cubemap:
     #    Write and read as Float32:

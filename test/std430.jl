@@ -194,6 +194,28 @@ function compare_blocks(block_expected::T, block_actual::T, T_name) where {T<:Ab
         end
     end
 end
+
+# Generates GLSL to copy some data from `u_in` to `u_out`.
+# Matrices are copied by looping over their columns, because AMD drivers have been seen
+#    to drop the last columns of a 2-row double matrix when it's copied all at once.
+glsl_copy(T::Type, path::String) = "u_out.$path = u_in.$path;\n"
+glsl_copy(::Type{<:Mat{C}}, path::String) where {C} = glsl_copy_loop(C, path) do element
+    "u_out.$element = u_in.$element;\n"
+end
+glsl_copy(::Type{<:StaticBlockArray{N, T}}, path::String) where {N, T} = glsl_copy_loop(N, path) do element
+    glsl_copy(T, element)
+end
+glsl_copy(T::Type{<:AbstractOglBlock}, path::String) = glsl_copy_fields(T, "$path.")
+glsl_copy_fields(T::Type{<:AbstractOglBlock}, prefix::String = "") = join(
+    glsl_copy(FT, "$prefix$f")
+      for (f, FT) in zip(propertynames(T), block_property_types(T))
+)
+function glsl_copy_loop(make_body, count::Int, path::String)
+    # Nested loops need unique counter names.
+    i = "i$(length(path))"
+    return "for (int $i = 0; $i < $count; ++$i) {\n$(make_body("$path[$i]"))}\n"
+end
+
 function run_block_compute_test(test_value::Union{AbstractOglBlock, BlockArray},
                                 type_name, shader_src)
     BlockType = block_simple_type(typeof(test_value))
@@ -233,10 +255,7 @@ bp_gl_context( v2i(300, 300), "std430 test with compute shader";
         } u_out;
 
         void main() {
-            $((
-                "u_out.$f = u_in.$f;"
-                 for f in propertynames(B)
-            )...)
+            $(glsl_copy_fields(B))
         }
     """)
 
@@ -252,10 +271,7 @@ bp_gl_context( v2i(300, 300), "std430 test with compute shader";
         } u_out;
 
         void main() {
-            $((
-                "u_out.$f = u_in.$f;"
-                 for f in propertynames(A)
-            )...)
+            $(glsl_copy_fields(A))
         }
     """)
 
@@ -278,10 +294,7 @@ bp_gl_context( v2i(300, 300), "std430 test with compute shader";
         } u_out;
 
         void main() {
-            $((
-                "u_out.$f = u_in.$f;"
-                 for f in propertynames(C)
-            )...)
+            $(glsl_copy_fields(C))
         }
     """)
 end

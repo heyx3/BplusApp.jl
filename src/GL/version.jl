@@ -58,10 +58,22 @@ const OGL_RECOMMENDED_EXTENSIONS = (
 )
 
 
-"Generates the top of a B+ shader, including `#version` and `#extension` statements"
+"
+Generates the top of a B+ shader, including `#version` and `#extension` statements.
+
+If bindless textures are available, sampler and image uniforms are declared to accept bindless handles.
+By default the extension only lets them accept texture units,
+    although Nvidia drivers don't enforce this.
+"
 glsl_header(extensions::Vector{ExtensionRequest}) = string(
     "#version $(OGL_MAJOR_VERSION)$(OGL_MINOR_VERSION)0 \n",
     (string(extension_glsl(e), "\n") for e in extensions)...,
+    # These must come after every '#extension' statement.
+    if any(e -> e.name == "GL_ARB_bindless_texture", extensions)
+        "layout(bindless_sampler) uniform;\nlayout(bindless_image) uniform;\n"
+    else
+        ""
+    end,
     "#line 1\n"
 )
 

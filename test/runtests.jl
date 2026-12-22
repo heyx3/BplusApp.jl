@@ -24,11 +24,20 @@ const TEST_HEADER_EXTRA = quote
         eval(use)
     end
 
+    # Some drivers repeat the same performance hints every frame, so only print each one once.
+    const SEEN_PERFORMANCE_HINTS = Set{String}()
+
     "Checks for OpenGL error messages, and prints less-severe messages"
     function check_gl_logs(context::String)
         logs = pull_gl_logs()
         for log in logs
             msg = sprint(show, log)
+            if log.topic == DebugEventTopics.performance
+                if msg in SEEN_PERFORMANCE_HINTS
+                    continue
+                end
+                push!(SEEN_PERFORMANCE_HINTS, msg)
+            end
             if log.severity in (DebugEventSeverities.high, DebugEventSeverities.medium)
                 @warn "$context. $msg"
                 println("Stacktrace:\n--------------------")

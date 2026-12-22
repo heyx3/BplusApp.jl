@@ -472,7 +472,7 @@ function Program(handle::Ptr_Program, flexible_mode::Bool = false; is_compute::B
         )
     end
 
-    # Gather handles of uniforms witin the blocks and ignore them below.
+    # Gather the (0-based) indices of uniforms within the blocks and ignore them below.
     uniform_indices_to_skip = Set{GLint}()
     block_uniform_indices = Vector{GLint}(undef, 128)
     for block_idx::Int in 1:n_uniform_blocks
@@ -497,7 +497,7 @@ function Program(handle::Ptr_Program, flexible_mode::Bool = false; is_compute::B
     n_uniforms = get_from_ogl(GLint, glGetProgramiv, handle, GL_ACTIVE_UNIFORMS)
     glu_name_len = Ref{GLsizei}()
     for i in 1:n_uniforms
-        if i in uniform_indices_to_skip
+        if (i - 1) in uniform_indices_to_skip
             continue
         end
 

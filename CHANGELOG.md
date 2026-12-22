@@ -2,6 +2,7 @@
 
 * Apply improvements from `BplusCore`
 * Add `white_pixel` to basic-graphics service
+* Fix OpenGL bugs and add workarounds for driver bugs (especially AMD)
 
 # v0.4.0
 

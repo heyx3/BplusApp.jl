@@ -116,7 +116,7 @@ bp_gl_context( v2i(800, 500), "Running tests...press Enter to finish once render
         out vec3 vOut_color;
         void main() {
             gl_Position = vIn_pos;
-            ivec3 ids = ivec3(vIn_IDs, all(vIn_IDs == 0) ? 1 : 0);
+            ivec3 ids = ivec3(vIn_IDs, all(equal(vIn_IDs, ivec2(0))) ? 1 : 0);
             vOut_color = vIn_color * vec3(ids);
         }
     #START_FRAGMENT
@@ -136,12 +136,12 @@ bp_gl_context( v2i(800, 500), "Running tests...press Enter to finish once render
             fOut_color.rgb *= texture(u_tex, gl_FragCoord.xy / vec2(800, 500)).rgb;
         }
     """
-    function check_uniform(name::String, type, array_size)
+    function check_uniform(name::String, type, array_sizes)
         @bp_check(haskey(draw_triangles.uniforms, name),
                   "Program is missing uniform '", name, "': ", draw_triangles.uniforms)
         @bp_check(draw_triangles.uniforms[name].type == type,
                   "Wrong uniform data for '", name, "': ", draw_triangles.uniforms[name])
-        @bp_check(draw_triangles.uniforms[name].array_size == array_size,
+        @bp_check(draw_triangles.uniforms[name].array_sizes in array_sizes,
                   "Wrong uniform data for '", name, "': ", draw_triangles.uniforms[name])
     end
     @bp_check(Set(keys(draw_triangles.uniforms)) ==
@@ -149,7 +149,8 @@ bp_gl_context( v2i(800, 500), "Running tests...press Enter to finish once render
               "Unexpected set of uniforms: ", collect(keys(draw_triangles.uniforms)))
     check_uniform("u_colorMask", Vec3{Int32}, 1)
     check_uniform("u_colorTransform", fmat3x3, 1)
-    check_uniform("u_colorCurveAt512", dmat2x4, 10)
+    # Drivers are allowed to trim an array down to the last element that's actually used.
+    check_uniform("u_colorCurveAt512", dmat2x4, 4:10)
     check_uniform("u_tex", GL.Ptr_View, 1)
     push!(to_clean_up, draw_triangles)
     check_gl_logs("creating the simple triangle shader")

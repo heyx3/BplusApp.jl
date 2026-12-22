@@ -386,12 +386,58 @@ bp_gl_context( v2i(800, 500), "Compute tests: 3D layered Image View",
     run_tests("After compute3")
 end
 
-# Run a sequence of compute operations on one face of a cubemap texture.
+"
+Checks whether the driver can view a single Z-slice of a 3D texture as a 2D image.
+Some AMD drivers ignore the requested slice and always use the first one.
+
+This deliberately uses raw OpenGL calls rather than B+ Views,
+    so that a bug in B+ can't be mistaken for a bug in the driver.
+"
+function driver_supports_3D_slice_views()::Bool
+    GLB = BplusApp.ModernGLbp
+    tex = Texture(
+        SimpleFormat(
+            FormatTypes.float,
+            SimpleFormatComponents.RGBA,
+            SimpleFormatBitDepths.B32
+        ),
+        fill(zero(v4f), 1, 1, 2)
+    )
+    program = Program("
+        layout(local_size_x = 1) in;
+        uniform layout(rgba32f) writeonly image2D Output;
+        void main() { imageStore(Output, ivec2(0, 0), vec4(1, 1, 1, 1)); }
+    "; flexible_mode=false)
+
+    GLB.glProgramUniform1iv(get_ogl_handle(program), program.uniforms["Output"].handle,
+                            1, Ref(GLB.GLint(0)))
+    GLB.glBindImageTexture(0, get_ogl_handle(tex), 0,
+                           GLB.GL_FALSE, 1,
+                           GLB.GL_WRITE_ONLY, GLB.GL_RGBA32F)
+    dispatch_compute_groups(program, one(v3i))
+    GLB.glBindImageTexture(0, GL.Ptr_Texture(), 0,
+                           GLB.GL_FALSE, 0,
+                           GLB.GL_WRITE_ONLY, GLB.GL_RGBA32F)
+
+    gl_catch_up_before(MemoryActions.texture_upload_or_download)
+    pixels = fill(zero(v4f), 1, 1, 2)
+    get_tex_color(tex, pixels)
+    close(program)
+    close(tex)
+    return pixels[2] == one(v4f)
+end
+
+# Run a sequence of compute operations on one Z-slice of a 3D texture.
 bp_gl_context( v2i(800, 500), "Compute tests: 3D non-layered Image View",
                vsync=VsyncModes.off,
                debug_mode=true
              ) do context::Context
     check_gl_logs("Before doing anything")
+    if !driver_supports_3D_slice_views()
+        @warn "SKIPPING the 3D non-layered Image View test! This driver can't view one slice of a 3D texture" context.device.gpu_name
+        return nothing
+    end
+    check_gl_logs("After checking for driver support")
 
     GROUP_SIZE = 8
     GROUP_SIZE_2D = Vec(GROUP_SIZE, GROUP_SIZE)
@@ -520,12 +566,14 @@ bp_gl_context( v2i(800, 500), "Compute tests: 3D non-layered Image View",
 
             # Grab a few representative samples.
             # Use a spacing that doesn't line up with work-group size.
-            logging_pixel_poses = v2u(0, 0, Z_SLICE):vappend(GROUP_SIZE_2D+UInt32(3), UInt32(1)):vappend(RESOLUTION_2D-UInt32(1), Z_SLICE)
+            logging_pixel_poses = v3u(0, 0, 0):vappend(GROUP_SIZE_2D+UInt32(3), UInt32(1)):vappend(RESOLUTION_2D-UInt32(1), UInt32(0))
             logging_pixel_idcs = map(p -> vindex(p+1, vappend(RESOLUTION_2D, 1)), logging_pixel_poses)
             logging_output1 = cpu_compute1(zero_based_idcs)
+            logging_output2 = cpu_compute2(copy(logging_output1), zero_based_idcs)
+            logging_calculated = cpu_compute3(copy(logging_output2), zero_based_idcs)
                 logging_output1 = getindex.(Ref(logging_output1), logging_pixel_idcs)
-            logging_output2 = copy(logging_output1); cpu_compute2(logging_output2, 0:length(logging_output2)-1)
-            logging_calculated = copy(logging_output2); cpu_compute3(logging_calculated, 0:length(logging_calculated)-1)
+                logging_output2 = getindex.(Ref(logging_output2), logging_pixel_idcs)
+                logging_calculated = getindex.(Ref(logging_calculated), logging_pixel_idcs)
             logging_expected = getindex.(Ref(expected), logging_pixel_idcs)
             logging_actual = getindex.(Ref(actual), logging_pixel_idcs)
             data_msg = "Log: <\n"
@@ -619,8 +667,10 @@ bp_gl_context( v2i(800, 500), "Compute tests: Cubemap layered Image View",
         end
         arr
     end
+    #NOTE: AMD drivers have been seen to give a garbage value for 'gl_WorkGroupSize.z'
+    #   if 'local_size_z' isn't explicitly declared.
     compute1 = Program("
-        layout(local_size_x = 8, local_size_y = 8) in;
+        layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
         uniform layout(rgba32f) writeonly imageCube Output;
 
         void main() {
@@ -648,7 +698,7 @@ bp_gl_context( v2i(800, 500), "Compute tests: Cubemap layered Image View",
         return convert(v4f, lerp(-1, 1, triangle_wave_t))
     end
     compute2 = Program("
-        layout(local_size_x = 8, local_size_y = 8) in;
+        layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
         uniform layout(rgba32f) imageCube InOut;
         uniform vec4 Period;
 
@@ -675,7 +725,7 @@ bp_gl_context( v2i(800, 500), "Compute tests: Cubemap layered Image View",
         return fract(array[pixel + 1] * SCALE)
     end
     compute3 = Program("
-        layout(local_size_x = 8, local_size_y = 8) in;
+        layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
         uniform layout(rgba32f) imageCube InOut;
 
         void main() {
